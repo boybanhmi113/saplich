@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BV YHCT-PHCN BT - CHECK PTTT</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#f3f6f8;--panel:#fff;--ink:#16252f;--mute:#5d7280;--line:#d5dee4;--acc:#0b6e8a;--accd:#085770}
+@media(prefers-color-scheme:dark){:root{--bg:#10191f;--panel:#18252d;--ink:#e6eef2;--mute:#92a8b5;--line:#2b3c47;--acc:#2a93b3;--accd:#3fb2d1}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 16px 40px}
+h1{font-size:22px;margin:0 0 4px}
+p.sub{margin:0 0 18px;color:var(--mute)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:16px;margin-bottom:14px}
+label{display:block;font-weight:600;margin-bottom:4px}
+input[type=file],input[type=text]{width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit}
+.field+.field{margin-top:14px}
+.chk{display:flex;gap:8px;align-items:center;font-weight:400;margin:14px 0 0}
+button{font:inherit;font-weight:600;border:0;border-radius:6px;padding:10px 20px;cursor:pointer;background:var(--acc);color:#fff}
+button:hover:not(:disabled){background:var(--accd)}
+button:disabled{opacity:.5;cursor:default}
+button.alt{background:transparent;color:var(--acc);border:1px solid var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#log{white-space:pre-wrap;font:13px/1.55 ui-monospace,Consolas,monospace;min-height:160px;max-height:360px;overflow:auto;margin:0}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.hint{color:var(--mute);font-size:13px;margin:6px 0 0}
+</style>
+</head>
+<body>
+<main>
+<h1>Bệnh viện YHCT-PHCN Bình Thuận - CHECK PTTT</h1>
+<p class="sub">Chạy hoàn toàn trên trình duyệt, file Excel không được gửi đi đâu.</p>
+
+<section class="panel">
+  <div class="field">
+    <label for="file">File đầu vào (.xlsx, .xls)</label>
+    <input id="file" type="file" accept=".xlsx,.xls">
+    
+  </div>
+  <div class="field">
+    <label for="outName">Tên file kết quả (.xlsx)</label>
+    <input id="outName" type="text" placeholder="ten_file_checked.xlsx">
+  </div>
+  <label class="chk"><input type="checkbox" id="chkDur"> Kiểm tra thời gian thủ thuật so với thời gian đã quy định</label>
+  <label class="chk"><input type="checkbox" id="chkSum" checked> Thêm sheet thống kê tổng hợp (TONG_HOP, LOI_THEO_NV)</label>
+  <p class="hint">Sheet TONG_HOP thống kê số dòng lỗi theo từng khoa, sheet LOI_THEO_NV xếp hạng nhân viên theo số dòng lỗi. Hai sheet này nằm đầu file kết quả.</p>
+</section>
+
+<div class="row" style="margin-bottom:14px">
+  <button id="run" disabled>▶ Chạy kiểm tra</button>
+  <button id="dl" class="alt" disabled>Tải file kết quả</button>
+</div>
+
+<section class="panel">
+  <label>Xếp lịch thực hiện trong ngày</label>
+  <p class="hint">Tự chia thiết bị và người thực hiện cho từng lượt, không trùng giờ trong ngày. Kết quả có cột giống file PTTT nên đưa lại vào công cụ kiểm tra ở trên được.</p>
+  <div class="field"><label for="schDev">1. Thiết bị theo khoa (.xlsx: cột location, name, id, quantity, status)</label><input id="schDev" type="file" accept=".xlsx,.xls"></div>
+  <div class="field"><label for="schStaff">2. Nhân viên theo khoa (mỗi dòng: Tên khoa | NV1, NV2, NV3)</label><textarea id="schStaff" rows="4" style="width:100%;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit"></textarea></div>
+  <div class="field"><label for="schDem">3. Các lượt cần xếp (.xlsx: cột KHOACHIDINH, MADICHVU, MABENHNHAN, mỗi dòng một lượt; MABENHNHAN có thể để trống)</label><input id="schDem" type="file" accept=".xlsx,.xls"></div>
+  <div class="row field"><div><label for="schDate">Ngày</label><input id="schDate" type="date"></div><div><label for="schStart">Từ giờ</label><input id="schStart" type="time" value="07:30"></div><div><label for="schEnd">Đến giờ</label><input id="schEnd" type="time" value="16:30"></div></div>
+  <label class="chk"><input type="checkbox" id="schSkip" checked> Bỏ qua thiết bị hỏng, mất, đang sửa</label>
+  <div class="row" style="margin-top:14px"><button id="schRun">▶ Xếp lịch</button><button id="schDl" class="alt" disabled>Tải lịch thực hiện</button></div>
+</section>
+
+<section class="panel">
+  <label>Kết quả</label>
+  <pre id="log" aria-live="polite"></pre>
+</section>
+</main>
+
+<script>
+// MADICHVU -> [TG trên BN min, TG trên BN max, TG cho BS/KTV (phút)]
+// Bảng quy định là nguồn chuẩn. Dịch vụ chưa có trong bảng: thời gian NV = thời gian thực tế.
+const RULE_MAP = {
+  "YHCT-08.0005.0230": [25, 25, 5],   // Điện châm [kim ngắn]
+  "YHCT-03.0467.0230": [25, 25, 5],   // Điện châm điều trị đau TK toạ
+  "YHCT-17.0007.0234": [15, 20, 2],   // Điện xung
+  "YHCT-17.0011.0237": [15, 15, 2],   // Hồng ngoại
+  "YHCT-17.0008.0253": [15, 15, 15],  // Siêu âm trị liệu
+  "YHCT-17.0004.0232": [20, 20, 2],   // Điện từ trường
+  "YHCT-08.0391.0280": [30, 30, 30],  // XBBH (liệt nửa người)
+  "YHCT-08.0392.0280": [30, 30, 30],  // XBBH (TL-hông)
+  "YHCT-08.0429.0280": [30, 30, 30],  // XBBH (thoái hoá khớp)
+  "YHCT-08.0430.0280": [30, 30, 30],  // XBBH (đau lưng)
+  "YHCT-08.0432.0280": [30, 30, 30],  // XBBH (vai gáy)
+  "YHCT-17.0085.0282": [20, 20, 20],  // Kỹ thuật xoa bóp vùng
+  "YHCT-17.0026.0220": [15, 15, 1],   // Kéo dãn CS bằng máy
+  "YHCT-08.0024.0249": [15, 20, 2],   // Ngâm thuốc YHCT bộ phận
+  "YHCT-08.0020.0284": [15, 15, 2],   // Xông hơi thuốc
+  "YHCT-03.0282.0284": [15, 15, 2],   // Xông hơi thuốc (mã khác)
+  "YHCT-17.0052.0267": [15, 15, 15],  // Tập vận động thụ động
+  "YHCT-17.0053.0267": [15, 15, 15],  // Tập vận động có trợ giúp
+};
+const COL = { khoa:"KHOACHIDINH", dv:"MADICHVU", begin:"NGAYPHAUTHUATTHUTHUAT", end:"KTPTTT", nv:"MAPHAUTHUATVIEN", bn:"MABENHNHAN" };
+const RESULT_COL = "PHAT_HIEN_LOI";
+const SUM_SHEET = "TONG_HOP";
+const NV_SHEET = "LOI_THEO_NV";
+const INVALID_PREFIX = "Tổng TG thực hiện";   // đầu câu thông báo sai thời gian quy định
+const MIN = 60000;
+
+const $ = id => document.getElementById(id);
+const log = t => { const el = $("log"); el.textContent += t; el.scrollTop = el.scrollHeight; };
+const p2 = n => String(n).padStart(2, "0");
+const empty = v => v === undefined || v === null || v === "";
+
+// Giờ được xử lý như UTC thuần để không bị lệch múi giờ; chỉ dùng để so sánh.
+function fmtMs(ms) {
+  const d = new Date(ms);
+  return `${p2(d.getUTCDate())}/${p2(d.getUTCMonth()+1)}/${d.getUTCFullYear()} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`;
+}
+function parseTime(v, label) {
+  if (typeof v === "number") return Math.round((v - 25569) * 86400) * 1000;       // số serial Excel
+  if (typeof v === "string") {
+    const m = v.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4}) (\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (m) return Date.UTC(+m[3], +m[2]-1, +m[1], +m[4], +m[5], +(m[6] || 0));
+  }
+  throw new Error(`${label}: giá trị thời gian không đúng định dạng dd/mm/yyyy HH:MM:SS ("${v}")`);
+}
+const txt = v => typeof v === "number" ? fmtMs(parseTime(v)) : String(v);
+
+// Tương đương detect_overlaps(): trả về mảng kết quả (chuỗi) theo từng dòng của khoa
+function detectOverlaps(rows, H, checkDuration) {
+  const recs = rows.map((r, i) => {
+    const label = `Dòng ${i + 2}`;
+    const begin = parseTime(r[H[COL.begin]], `${label} (${COL.begin})`);
+    const end = parseTime(r[H[COL.end]], `${label} (${COL.end})`);
+    return { i, row: i + 2, begin, end, dur: (end - begin) / MIN,
+             beginTxt: txt(r[H[COL.begin]]), endTxt: txt(r[H[COL.end]]),
+             dv: r[H[COL.dv]], nv: r[H[COL.nv]], bn: r[H[COL.bn]],
+             valid: true, reason: "", nvEnd: end };
+  });
+
+  for (const x of recs) {
+    const rule = RULE_MAP[x.dv];
+    if (!rule) continue;                       // chưa có quy định: nvEnd = end
+    const [bnMin, bnMax, tgNv] = rule;
+    if (checkDuration && !(bnMin <= x.dur && x.dur <= bnMax)) {
+      x.valid = false;
+      const expected = bnMin === bnMax ? `${bnMin}` : `${bnMin}-${bnMax}`;
+      x.reason = `${INVALID_PREFIX} nằm ngoài bảng TG quy định ${Math.trunc(x.dur)} - ${expected} phút`;
+    }
+    x.nvEnd = x.begin + tgNv * MIN;
+  }
+
+  const results = recs.map(x => x.valid ? "" : x.reason);
+  const valid = recs.filter(x => x.valid);
+
+  const findOverlaps = (keyField, endField, label) => {
+    const groups = new Map();
+    for (const x of valid) {
+      const k = x[keyField];
+      if (empty(k)) continue;                  // pandas groupby bỏ qua giá trị rỗng
+      const key = String(k);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(x);
+    }
+    const out = new Map(valid.map(x => [x.i, []]));
+    for (const g of groups.values())
+      for (const a of g) for (const b of g) {
+        if (a === b) continue;
+        if (a.begin < b[endField] && b.begin < a[endField])
+          out.get(a.i).push(`Trùng ${label} với dòng thứ ${b.row}, ${b.beginTxt} - ${b.endTxt}`);
+      }
+    return out;
+  };
+  const nvOv = findOverlaps("nv", "nvEnd", "NV");
+  const bnOv = findOverlaps("bn", "end", "BN");
+
+  for (const x of valid) {
+    const parts = [...nvOv.get(x.i), ...bnOv.get(x.i)];
+    if (parts.length) results[x.i] = parts.join("; ");
+  }
+  return results;
+}
+
+// ---------------- Thống kê tổng hợp ----------------
+// Phân loại lỗi của một dòng từ chuỗi kết quả
+const classify = res => ({
+  err: res !== "",
+  invalid: res.startsWith(INVALID_PREFIX),
+  nv: res.includes("Trùng NV"),
+  bn: res.includes("Trùng BN"),
+});
+const pct = (a, b) => b ? Math.round(a * 1000 / b) / 10 : 0;
+
+function makeSheet(aoa, widths) {
+  const ws = XLSX.utils.aoa_to_sheet(aoa);
+  ws["!cols"] = widths.map(w => ({ wch: w }));
+  return ws;
+}
+
+// Sheet 1: mỗi khoa một dòng + dòng tổng cộng
+function buildSummarySheet(summary) {
+  const head = ["Khoa", "Tổng số dòng", "Sai TG quy định", "Trùng NV", "Trùng BN", "Số dòng lỗi", "Số dòng sạch", "Tỷ lệ lỗi (%)"];
+  const rowOf = s => [s.khoa, s.total, s.invalid, s.nv, s.bn, s.err, s.total - s.err, pct(s.err, s.total)];
+  const sum = k => summary.reduce((t, s) => t + s[k], 0);
+  const all = { khoa: "TỔNG CỘNG", total: sum("total"), invalid: sum("invalid"), nv: sum("nv"), bn: sum("bn"), err: sum("err") };
+  const aoa = [head, ...summary.map(rowOf), rowOf(all), [],
+    ["Ghi chú: một dòng có thể vừa trùng NV vừa trùng BN, nên các cột lỗi không cộng bằng \"Số dòng lỗi\"."]];
+  return { ws: makeSheet(aoa, [34, 14, 16, 12, 12, 14, 14, 14]), all };
+}
+
+// Sheet 2: nhân viên có lỗi, nhiều lỗi nhất xếp trên
+function buildStaffSheet(staff) {
+  const head = ["Khoa", "Mã NV", "Tổng số dòng", "Số dòng lỗi", "Sai TG quy định", "Trùng NV", "Trùng BN", "Tỷ lệ lỗi (%)"];
+  const list = [...staff.values()].filter(s => s.err > 0)
+    .sort((a, b) => b.err - a.err || b.total - a.total || String(a.khoa).localeCompare(String(b.khoa)));
+  const body = list.length
+    ? list.map(s => [s.khoa, s.nv, s.total, s.err, s.invalid, s.nvOv, s.bn, pct(s.err, s.total)])
+    : [["Không phát hiện lỗi nào"]];
+  return makeSheet([head, ...body], [34, 18, 14, 14, 16, 12, 12, 14]);
+}
+
+// Tương đương run()
+let outWb = null, inputStem = "";
+function runCheck(sheetRows, checkDuration, addSummary) {
+  const headers = sheetRows[0] || [];
+  const H = {};
+  headers.forEach((h, i) => { if (!(h in H)) H[h] = i; });
+  const missing = Object.values(COL).filter(c => !(c in H));
+  if (missing.length) throw new Error("Thiếu cột: " + missing.join(", "));
+
+  const data = sheetRows.slice(1).filter(r => r.some(c => !empty(c)));
+
+  const unmapped = [...new Set(data.map(r => r[H[COL.dv]]).filter(v => !empty(v)))].filter(v => !(v in RULE_MAP));
+  if (unmapped.length)
+    log(`Unmapped MADICHVU (using duration as NV time): {${unmapped.map(v => `'${v}'`).join(", ")}}\n`);
+
+  const byKhoa = new Map();
+  for (const r of data) {
+    const k = r[H[COL.khoa]];
+    if (empty(k)) continue;                    // groupby bỏ qua khoa rỗng
+    const key = String(k);
+    if (!byKhoa.has(key)) byKhoa.set(key, []);
+    byKhoa.get(key).push(r);
+  }
+
+  const khoaSheets = [];                       // sheet từng khoa, thêm vào workbook sau sheet thống kê
+  const summary = [];                          // thống kê theo khoa
+  const staff = new Map();                     // thống kê theo nhân viên: "khoa|mã NV"
+  const used = new Set([SUM_SHEET.toLowerCase(), NV_SHEET.toLowerCase()]);
+
+  for (const khoa of [...byKhoa.keys()].sort()) {
+    const rows = byKhoa.get(khoa);
+    const results = detectOverlaps(rows, H, checkDuration);
+
+    const out = [[...headers, RESULT_COL], ...rows.map((r, i) => {
+      const copy = headers.map((_, c) => r[c] === undefined ? "" : r[c]);
+      for (const name of [COL.begin, COL.end]) copy[H[name]] = txt(r[H[name]]);
+      return [...copy, results[i]];
+    })];
+    const ws = XLSX.utils.aoa_to_sheet(out);
+    ws["!cols"] = out[0].map(() => ({ wch: 18 }));
+    ws["!cols"][out[0].length - 1] = { wch: 60 };
+
+    let name = khoa.replace(/[\\\/?*\[\]:]/g, "_").slice(0, 31), n = 2;
+    while (used.has(name.toLowerCase())) name = name.slice(0, 28) + "_" + n++;
+    used.add(name.toLowerCase());
+    khoaSheets.push({ name, ws });
+
+    // Thống kê theo khoa và theo nhân viên
+    const st = { khoa, total: rows.length, err: 0, invalid: 0, nv: 0, bn: 0 };
+    rows.forEach((r, i) => {
+      const c = classify(results[i]);
+      if (c.err) st.err++;
+      if (c.invalid) st.invalid++;
+      if (c.nv) st.nv++;
+      if (c.bn) st.bn++;
+      const nvCode = r[H[COL.nv]];
+      if (!empty(nvCode)) {
+        const key = khoa + "|" + nvCode;
+        if (!staff.has(key)) staff.set(key, { khoa, nv: nvCode, total: 0, err: 0, invalid: 0, nvOv: 0, bn: 0 });
+        const s = staff.get(key);
+        s.total++;
+        if (c.err) s.err++;
+        if (c.invalid) s.invalid++;
+        if (c.nv) s.nvOv++;
+        if (c.bn) s.bn++;
+      }
+    });
+    summary.push(st);
+
+    const overlap = st.err - st.invalid;
+    log(`  ${khoa}: ${rows.length} rows | invalid=${st.invalid}, overlaps=${overlap}, clean=${rows.length - st.err}\n`);
+  }
+
+  const wb = XLSX.utils.book_new();
+  if (addSummary) {
+    const { ws, all } = buildSummarySheet(summary);
+    XLSX.utils.book_append_sheet(wb, ws, SUM_SHEET);
+    XLSX.utils.book_append_sheet(wb, buildStaffSheet(staff), NV_SHEET);
+    log(`\nTỔNG: ${all.total} dòng | lỗi ${all.err} (${pct(all.err, all.total)}%) | sạch ${all.total - all.err}\n`);
+  }
+  for (const s of khoaSheets) XLSX.utils.book_append_sheet(wb, s.ws, s.name);
+  return wb;
+}
+
+// ---------------- Xếp lịch trong ngày ----------------
+// MADICHVU -> từ khóa tên thiết bị (không có = dịch vụ không cần thiết bị). Sửa tại đây nếu tên thiết bị khác.
+const DEV_KW = {
+  "YHCT-08.0005.0230":"điện châm","YHCT-03.0467.0230":"điện châm","YHCT-17.0007.0234":"điện xung",
+  "YHCT-17.0011.0237":"hồng ngoại","YHCT-17.0008.0253":"siêu âm","YHCT-17.0004.0232":"từ trường",
+  "YHCT-17.0026.0220":"kéo giãn|kéo dãn","YHCT-08.0024.0249":"ngâm","YHCT-08.0020.0284":"xông hơi","YHCT-03.0282.0284":"xông hơi"
+};
+const BAD_DEV = /hỏng|mất|cần sửa|đang sửa|đơn vị ngoài|thanh lý|không thể/i;
+const nk = s => String(s ?? "").trim().toLowerCase();
+const pick = (o, names) => { for (const k of Object.keys(o)) if (names.includes(nk(k))) return o[k]; return ""; };
+const isFree = (list, s, e) => list.every(([a, b]) => e <= a || s >= b);
+const toMin = v => { const [h, m] = String(v).split(":"); return (+h) * 60 + (+m); };
+
+function buildSchedule(devRows, staffText, demRows, dateStr, startMin, endMin, skipBad) {
+  const devs = new Map(), staff = new Map();
+  for (const r of devRows) {
+    const k = nk(pick(r, ["location", "khoa", "khoachidinh"])), name = String(pick(r, ["name", "ten_tb", "ten"]));
+    const id = String(pick(r, ["id", "ma_may"])), st = String(pick(r, ["status"]));
+    if (!k || !name || (skipBad && BAD_DEV.test(st))) continue;
+    const q = Math.max(1, parseInt(pick(r, ["quantity", "so_luong"])) || 1);
+    for (let i = 1; i <= q; i++) {
+      if (!devs.has(k)) devs.set(k, []);
+      devs.get(k).push({ id: q > 1 ? `${id}#${i}` : id, name, busy: [], load: 0 });
+    }
+  }
+  for (const line of staffText.split("\n")) {
+    const m = line.split(/\t|\||:/); if (m.length < 2) continue;
+    const k = nk(m[0]);
+    for (const c of m.slice(1).join(",").split(/[,;]/).map(x => x.trim()).filter(Boolean)) {
+      if (!staff.has(k)) staff.set(k, []);
+      staff.get(k).push({ code: c, busy: [], load: 0 });
+    }
+  }
+  const [y, mo, d0] = dateStr.split("-").map(Number), base = Date.UTC(y, mo - 1, d0);
+  const pat = new Map(), ok = [], fail = [];
+  let auto = 1;
+  for (const r of demRows) {
+    const khoa = String(pick(r, ["khoachidinh", "khoa", "location"])), k = nk(khoa);
+    const dv = String(pick(r, ["madichvu"])).trim();
+    if (!khoa && !dv) continue;
+    const bn = String(pick(r, ["mabenhnhan"])).trim() || "BN" + String(auto++).padStart(3, "0");
+    const no = why => fail.push([khoa, dv, bn, why]);
+    const rule = RULE_MAP[dv];
+    if (!rule) { no("Dịch vụ chưa có trong bảng quy định thời gian"); continue; }
+    const dur = rule[0], nvT = rule[2], kw = DEV_KW[dv];
+    const dp = kw ? (devs.get(k) || []).filter(x => new RegExp(kw, "i").test(x.name)) : [null];
+    const sp = staff.get(k) || [];
+    if (!dp.length) { no("Khoa không có thiết bị phù hợp"); continue; }
+    if (!sp.length) { no("Khoa chưa có danh sách nhân viên"); continue; }
+    if (!pat.has(bn)) pat.set(bn, []);
+    const pb = pat.get(bn);
+    let done = false;
+    for (let t = startMin; t + dur <= endMin && !done; t++) {
+      if (!isFree(pb, t, t + dur)) continue;
+      const dev = dp.filter(x => !x || isFree(x.busy, t, t + dur)).sort((a, b) => (a ? a.load : 0) - (b ? b.load : 0))[0];
+      if (dev === undefined) continue;
+      const st = sp.filter(x => isFree(x.busy, t, t + nvT)).sort((a, b) => a.load - b.load)[0];
+      if (!st) continue;
+      if (dev) { dev.busy.push([t, t + dur]); dev.load += dur; }
+      st.busy.push([t, t + nvT]); st.load += nvT; pb.push([t, t + dur]);
+      ok.push({ t, row: [khoa, dv, bn, fmtMs(base + t * MIN), fmtMs(base + (t + dur) * MIN), st.code, dev ? dev.id : "", dev ? dev.name : ""] });
+      done = true;
+    }
+    if (!done) no("Hết khung giờ trong ngày (thiết bị hoặc nhân viên đã kín lịch)");
+  }
+  ok.sort((a, b) => a.t - b.t);
+  const wb = XLSX.utils.book_new();
+  const ws = XLSX.utils.aoa_to_sheet([[COL.khoa, COL.dv, COL.bn, COL.begin, COL.end, COL.nv, "MA_MAY", "TEN_THIET_BI"], ...ok.map(x => x.row)]);
+  ws["!cols"] = [30, 20, 14, 20, 20, 16, 22, 40].map(w => ({ wch: w }));
+  XLSX.utils.book_append_sheet(wb, ws, "LICH_THUC_HIEN");
+  if (fail.length) XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([["Khoa", "MADICHVU", "MABENHNHAN", "Lý do chưa xếp"], ...fail]), "CHUA_XEP");
+  return { wb, ok: ok.length, fail };
+}
+
+let schDev = null, schDem = null, schWb = null;
+const readObjs = async f => { const wb = XLSX.read(await f.arrayBuffer()); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" }); };
+
+// ---------------- GUI ----------------
+let sheetRows = null;
+
+$("file").addEventListener("change", async e => {
+  const f = e.target.files[0];
+  $("run").disabled = $("dl").disabled = true; outWb = null; sheetRows = null;
+  $("log").textContent = "";
+  if (!f) return;
+  try {
+    const wb = XLSX.read(await f.arrayBuffer());
+    sheetRows = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: "", raw: true });
+    inputStem = f.name.replace(/\.[^.]+$/, "");
+    if (!$("outName").value || $("outName").dataset.auto === "1") {
+      $("outName").value = `${inputStem}_checked.xlsx`; $("outName").dataset.auto = "1";
+    }
+    $("run").disabled = false;
+    log(`Đã đọc file "${f.name}" (${Math.max(sheetRows.length - 1, 0)} dòng). Bấm "Chạy kiểm tra".\n`);
+  } catch (err) {
+    log("❌ Lỗi đọc file: " + err.message + "\n");
+  }
+});
+$("outName").addEventListener("input", e => e.target.dataset.auto = "0");
+
+$("run").addEventListener("click", () => {
+  if (!sheetRows) return;
+  $("run").disabled = true; $("run").textContent = "Đang chạy…"; $("dl").disabled = true;
+  $("log").textContent = "Bắt đầu kiểm tra…\n";
+  // setTimeout để giao diện kịp cập nhật trước khi tính toán
+  setTimeout(() => {
+    try {
+      outWb = runCheck(sheetRows, $("chkDur").checked, $("chkSum").checked);
+      log("\nHoàn tất! Bấm \"Tải file kết quả\" để lưu.\n✅");
+      $("dl").disabled = false;
+    } catch (err) {
+      log(`\n❌ Lỗi: ${err.message}\n`);
+    } finally {
+      $("run").disabled = false; $("run").textContent = "▶ Chạy kiểm tra";
+    }
+  }, 30);
+});
+
+$("dl").addEventListener("click", () => {
+  if (!outWb) return;
+  let name = $("outName").value.trim() || `${inputStem}_checked.xlsx`;
+  if (!/\.xlsx$/i.test(name)) name += ".xlsx";
+  XLSX.writeFile(outWb, name);
+  log(`\nSaved to ${name}\n`);
+});
+$("schDate").value = new Date().toISOString().slice(0, 10);
+$("schDev").addEventListener("change", async e => { schDev = e.target.files[0] ? await readObjs(e.target.files[0]) : null; });
+$("schDem").addEventListener("change", async e => { schDem = e.target.files[0] ? await readObjs(e.target.files[0]) : null; });
+$("schRun").addEventListener("click", () => {
+  $("log").textContent = ""; $("schDl").disabled = true; schWb = null;
+  try {
+    if (!schDev || !schDem) throw new Error("Cần chọn file thiết bị (1) và file các lượt cần xếp (3).");
+    if (!$("schStaff").value.trim()) throw new Error("Cần nhập danh sách nhân viên theo khoa (2).");
+    if (!$("schDate").value) throw new Error("Chưa chọn ngày.");
+    const r = buildSchedule(schDev, $("schStaff").value, schDem, $("schDate").value, toMin($("schStart").value), toMin($("schEnd").value), $("schSkip").checked);
+    schWb = r.wb; $("schDl").disabled = false;
+    log(`Đã xếp ${r.ok} lượt, chưa xếp được ${r.fail.length} lượt.\n`);
+    if (r.fail.length) log(`Xem sheet CHUA_XEP trong file tải về. Lý do thường gặp: ${r.fail[0][3]}\n`);
+  } catch (err) { log(`❌ Lỗi: ${err.message}\n`); }
+});
+$("schDl").addEventListener("click", () => { if (schWb) XLSX.writeFile(schWb, `lich_thuc_hien_${$("schDate").value}.xlsx`); });
+</script>
+</body>
+</html>
